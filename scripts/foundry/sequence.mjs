@@ -15,14 +15,20 @@ export const REACT_HOOK = `${PU}.tokenReact`;
 export const REACT_WAIT = 3200;       // the same wait plus-ultra's own screen blood uses for its blow
 export const IMPACT_WAIT = 1500;
 export const POLL = 40;
+export const REACT_EARLY = 150;       // a blow's reaction may come up to this long before the moment began gathering (its own change hook)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createSequencer({ enabled = () => true } = {}) {
   const waiters = new Set();            // { ids: Set, resolve, timer }
+  const recent = new Map();             // token id -> performance.now() of its last "hit" reaction on this seat
   let letters = null, asked = false;
   Hooks.on(REACT_HOOK, (d) => {
     try {
       if (d?.phase !== "hit" || !Array.isArray(d.ids)) return;
+      /* remembered: a moment that gathers its halves (QUIET) may start waiting AFTER the reaction already came (a crit, a Resolve drop) */
+      const t = performance.now();
+      for (const id of d.ids) recent.set(id, t);
+      for (const [id, at] of recent) if (t - at > REACT_WAIT) recent.delete(id);
       for (const w of [...waiters]) if (d.ids.some((id) => w.ids.has(id))) { clearTimeout(w.timer); waiters.delete(w); w.resolve("react"); }
     } catch (err) { console.warn(LOG, err); }
   });
@@ -38,7 +44,8 @@ export function createSequencer({ enabled = () => true } = {}) {
     return letters;
   }
   const impactBusy = () => { try { return !!engine()?.impact?.busy; } catch { return false; } };
-  function waitReact(tokenIds) {
+  function waitReact(tokenIds, since) {
+    if (Number.isFinite(since) && tokenIds.some((id) => recent.get(id) >= since - REACT_EARLY)) return Promise.resolve("react");
     return new Promise((resolve) => {
       const w = { ids: new Set(tokenIds), resolve };
       w.timer = setTimeout(() => { waiters.delete(w); resolve("timeout"); }, REACT_WAIT);
@@ -46,11 +53,11 @@ export function createSequencer({ enabled = () => true } = {}) {
     });
   }
   return {
-    /** resolves when the blow of these tokens has been shown here: -> { react, impactMs } */
-    async afterBlow(tokenIds = []) {
+    /** resolves when the blow of these tokens has been shown here (since = performance.now() when the moment began): -> { react, impactMs } */
+    async afterBlow(tokenIds = [], since = NaN) {
       const out = { react: null, impactMs: 0 };
       if (!enabled()) return out;
-      if (tokenIds.length && reactionsOn()) out.react = await waitReact(tokenIds);
+      if (tokenIds.length && reactionsOn()) out.react = await waitReact(tokenIds, since);
       /* the impact frame starts right after the reaction's hook: look a beat later */
       await sleep(out.react === "react" ? 60 : 0);
       const t0 = performance.now();

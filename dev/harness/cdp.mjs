@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 export const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,6 +21,9 @@ export async function openEdge({ dbg, w, h }) {
   const close = async () => {
     try { ws?.close(); } catch { /* gone */ }
     br.kill();
+    /* on Windows the spawned msedge.exe hands over to a new browser process and the kill misses it: its whole tree stayed (logged in
+       to the lane, dozens of processes after a few runs). End every process of THIS run's own profile. */
+    if (process.platform === "win32") spawnSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${path.basename(prof)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: "ignore" });
     await sleep(500);
     try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* the browser may still hold a file */ }
   };

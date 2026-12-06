@@ -35,7 +35,7 @@ export function createWatch({ overlay, sequencer, preset }) {
     now: () => performance.now(),
     setTimer: (f, ms) => setTimeout(f, ms),
     clearTimer: (t) => clearTimeout(t),
-    gate: async (m) => { await sequencer.afterBlow(m.meta?.tokens ?? []); },
+    gate: async (m) => { await sequencer.afterBlow(m.meta?.tokens ?? [], m.t0); },
     play: (list) => { for (const ev of list) playOne(ev); if (heldStates) { const h = heldStates; heldStates = null; clearTimeout(statesTimer); statesTimer = setTimeout(() => applyStates(h), 350); } }
   });
 
@@ -94,7 +94,7 @@ export function createWatch({ overlay, sequencer, preset }) {
         if (!Number.isFinite(n)) continue;
         const id = String(r.documentUuid ?? r.documentId ?? "").split(".").pop();
         if (id) table.byId.set(id, n);
-        for (const nm of [r.name, r.text, r.description]) if (typeof nm === "string" && nm.trim() && nm.length < 80) table.byName.set(nm.trim().toLowerCase(), n);
+        for (const nm of [r.name, r.description]) if (typeof nm === "string" && nm.trim() && nm.length < 80) table.byName.set(nm.trim().toLowerCase(), n);
       }
     } catch (err) { warn(err); }
   }
