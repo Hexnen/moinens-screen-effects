@@ -11,9 +11,11 @@
      #mse-canvas       the drawn layers (ink, red, lids), rendered by render/worker.mjs on an OffscreenCanvas (WebGL2), off this
                        thread; a MULTIPLY factor blended with mix-blend-mode: multiply, so it must be its own element in the page's
                        root stacking context (inside the overlay it would only blend with the overlay); shown only while active
+     #mse-canvas-red   the red rim's own colour (the worker's second pass), normal blending, over #mse-canvas: multiply alone
+                       cannot make dark ground red, so the rim would read as plain darkening on a night map; shown with it
    Without workers / OffscreenCanvas / WebGL2 a plain CSS look stands in (.mse-fb-*: two gradients run by Web Animations).
    Nothing runs per frame on this page: no requestAnimationFrame, no timers while idle. */
-import { planEvent, eventLayers, drainKeys, STATES } from "../core/envelope.mjs";
+import { planEvent, eventLayers, drainKeys, STATES, BLOWS, STATE_LOOK, normStates } from "../core/envelope.mjs";
 
 const ID = "mse-overlay";
 const MAX_W = 1280;               // the canvas is drawn at most this wide (the effects are soft; the GPU cost stays small)
@@ -29,6 +31,10 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
   const cv = document.createElement("canvas");
   cv.id = "mse-canvas";
   cv.setAttribute("aria-hidden", "true");
+  const cvRed = document.createElement("canvas");
+  cvRed.id = "mse-canvas-red";
+  cvRed.setAttribute("aria-hidden", "true");
+  const canvases = [cv, cvRed];
   let pulseAnim = null;
 
   function place() {
@@ -36,9 +42,11 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     if (board?.parentElement) {
       if (el.previousElementSibling !== board) board.after(el);
       const z = parseInt(getComputedStyle(board).zIndex, 10);
-      if (Number.isFinite(z)) { el.style.zIndex = String(z); cv.style.zIndex = String(z); }
+      if (Number.isFinite(z)) for (const x of [el, ...canvases]) x.style.zIndex = String(z);
     } else if (!el.isConnected) document.body.prepend(el);
+    if (st.mode === "css") return;
     if (el.nextElementSibling !== cv) el.after(cv);
+    if (!st.noRed && cv.nextElementSibling !== cvRed) cv.after(cvRed);
   }
   function canvasSize() {
     const r = el.getBoundingClientRect();
@@ -57,8 +65,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     const width = (id) => document.getElementById(id)?.getBoundingClientRect().width ?? 0;
     const apply = () => {
       const inset = width("sidebar") - width("sidebar-tabs");
-      el.style.setProperty("--mse-sidebar", `${Math.max(0, Math.round(inset))}px`);
-      cv.style.setProperty("--mse-sidebar", `${Math.max(0, Math.round(inset))}px`);
+      for (const x of [el, ...canvases]) x.style.setProperty("--mse-sidebar", `${Math.max(0, Math.round(inset))}px`);
       resize();
     };
     apply();
@@ -79,19 +86,21 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
       try { w = new Worker(workerUrl, { type: "module", name: "moinens-screen-effects" }); }
       catch (err) { resolve(fallback(String(err))); return; }
       const off = cv.transferControlToOffscreen();
+      let offRed = null;
+      try { offRed = cvRed.transferControlToOffscreen(); } catch { st.noRed = true; cvRed.remove(); }
       const s = canvasSize() ?? [960, 540];
       st.size = s;
       const done = setTimeout(() => resolve(fallback("worker timeout")), 15000);
       w.onmessage = (ev) => {
         const m = ev.data ?? {};
-        if (m.type === "ready") { clearTimeout(done); st.mode = "gl"; st.link = m.link; resolve("gl"); }
+        if (m.type === "ready") { clearTimeout(done); st.mode = "gl"; st.link = m.link; st.red = m.red; if (m.red !== true) { st.noRed = true; cvRed.remove(); } resolve("gl"); }
         else if (m.type === "fail") { clearTimeout(done); st.failWhy = m.why; if (st.mode !== "gl") resolve(fallback(m.why)); else console.warn("moinens-screen-effects |", m.why); }
-        else if (m.type === "active") { st.active = !!m.on; cv.classList.toggle("mse-on", st.active); onState?.("active", st.active); }
+        else if (m.type === "active") { st.active = !!m.on; for (const x of canvases) x.classList.toggle("mse-on", st.active); onState?.("active", st.active); }
         else st.onMsg?.(m);
       };
       w.onerror = (e) => { clearTimeout(done); if (st.mode !== "gl") resolve(fallback(String(e?.message ?? e))); };
       st.worker = w;
-      w.postMessage({ type: "init", canvas: off, w: s[0], h: s[1], prefs: workerPrefs() }, [off]);
+      w.postMessage({ type: "init", canvas: off, canvasRed: offRed, w: s[0], h: s[1], prefs: workerPrefs() }, offRed ? [off, offRed] : [off]);
     });
   }
   function fallback(why) {
@@ -100,7 +109,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     st.mode = "css";
     st.failWhy = why;
     el.classList.add("mse-css");
-    cv.remove();
+    for (const x of canvases) x.remove();
     return "css";
   }
   const workerPrefs = () => ({ safe: !!st.prefs.safe, calm: !!st.prefs.calm, master: Number(st.prefs.master) || 0 });
@@ -112,7 +121,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
   }
   function applyStateDrain() {
     const w = st.states, m = Number(st.prefs.master) || 0;
-    const d = st.prefs.drain ? Math.max(w.broken ? 0.6 : 0, w.dying ? 0.72 : 0, w.dead ? 1 : 0, w.despair ? 0.32 : 0) * m : 0;
+    const d = st.prefs.drain ? Math.max(...STATES.map((k) => Number(w[k] ?? 0) * STATE_LOOK[k].drain)) * m : 0;
     const f = drainFilter(d, w.dead ? m : 0);
     if (f) {
       drainState.style.display = "block";
@@ -147,7 +156,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
       ink.push({ offset: i / n, opacity: Math.min(1, z.ink.amp * m) });
     }
     fbRed.animate?.(red, { duration: p.dur, fill: "none" });
-    fbInk.classList.toggle("mse-cold", p.kind === "stress");
+    fbInk.classList.toggle("mse-cold", !BLOWS.includes(p.kind));
     fbInk.animate?.(ink, { duration: p.dur, fill: "none" });
   }
   function fallbackStates() {
@@ -162,6 +171,8 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     get active() { return st.active; },
     get failWhy() { return st.failWhy ?? null; },
     get link() { return st.link ?? null; },
+    /** the red pass: true, or why it is not drawn */
+    get red() { return st.red ?? null; },
     /** build the overlay and start the renderer (once); resolves to "gl" | "css" */
     start() {
       if (st.ready) return st.ready;
@@ -172,17 +183,17 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     },
     /** keep the overlay right after #board (another module may have put its own panes there since) */
     place,
-    /** one moment: { kind: hit|crit|stress, strength 0..1, tier, focus: [x, y] 0..1 of the overlay } */
+    /** one moment: { kind: hit|crit|stress|push, strength 0..1, tier, minor, focus: [x, y] 0..1 of the overlay } */
     play(ev) {
       const p = planEvent({ ...ev, safe: st.prefs.safe, calm: st.prefs.calm });
-      if (st.mode === "gl") st.worker.postMessage({ type: "event", kind: ev.kind, strength: ev.strength, tier: ev.tier, focus: ev.focus });
+      if (st.mode === "gl") st.worker.postMessage({ type: "event", kind: ev.kind, strength: ev.strength, tier: ev.tier, minor: !!ev.minor, focus: ev.focus });
       else if (st.mode === "css") fallbackPlay(p);
-      if (ev.kind !== "stress") pulseDrain(p);
+      if (BLOWS.includes(ev.kind)) pulseDrain(p);
       return p;
     },
-    /** the lasting states of the worn character: { broken, dying, dead, despair } booleans */
+    /** the lasting states of the worn character: { low (level 0..1), broken, dying, dead, despair (booleans) } */
     setStates(s, { instant = false } = {}) {
-      st.states = Object.fromEntries(STATES.map((k) => [k, !!s?.[k]]));
+      st.states = normStates(s);
       if (st.mode === "gl") st.worker.postMessage({ type: "states", ...st.states, instant });
       else if (st.mode === "css") fallbackStates();
       applyStateDrain();
@@ -218,7 +229,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
     destroy() {
       try { st.worker?.terminate(); } catch { /* gone */ }
       st.sidebarObs?.disconnect();
-      el.remove(); cv.remove();
+      el.remove(); for (const x of canvases) x.remove();
     }
   };
   return api;

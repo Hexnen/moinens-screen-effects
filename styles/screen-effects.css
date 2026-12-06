@@ -16,7 +16,7 @@
 
 /* the drawn layers: a multiply factor (1 = unchanged), so this canvas must blend with the page under it (its own element, not
    inside the overlay); hidden while the renderer is idle, so an idle page composites nothing of it */
-#mse-canvas {
+#mse-canvas, #mse-canvas-red {
   position: fixed;
   left: 0; top: 0;
   width: calc(100vw - var(--mse-sidebar, 0px));
@@ -25,7 +25,9 @@
   visibility: hidden;
   mix-blend-mode: multiply;
 }
-#mse-canvas.mse-on { visibility: visible; }
+/* the red rim's own colour (the second pass): plain blending over the multiply canvas, so dark ground turns red, not only darker */
+#mse-canvas-red { mix-blend-mode: normal; }
+#mse-canvas.mse-on, #mse-canvas-red.mse-on { visibility: visible; }
 
 /* the colour drain: only displayed while it has something to do (a backdrop filter costs a full-screen pass) */
 #mse-overlay .mse-drain { display: none; }
@@ -62,6 +64,7 @@
 #mse-overlay.mse-css[data-states~="despair"] .mse-fb-ink { opacity: calc(0.75 * var(--mse-master)); transition: opacity 1.4s ease; }
 #mse-overlay.mse-css[data-states~="despair"] .mse-fb-ink { background: radial-gradient(ellipse 72% 68% at center, transparent 50%, rgb(2 5 14 / 0.55) 78%, rgb(1 3 9 / 0.92) 100%); }
 #mse-overlay.mse-css[data-states~="dying"] .mse-fb-red { opacity: calc(0.45 * var(--mse-master)); }
+#mse-overlay.mse-css[data-states~="low"] .mse-fb-red { opacity: calc(0.22 * var(--mse-master)); transition: opacity 1.4s ease; }
 
 /* ---------------- the "Choose effects" window ---------------- */
 .mse-config .mse-list { display: grid; grid-template-columns: 1fr auto auto auto; gap: 0.35rem 0.75rem; align-items: center; margin: 0.4rem 0 0.8rem; }

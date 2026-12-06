@@ -1,8 +1,8 @@
 /* Moinen's Screen Effects: the preset registry (PURE). A preset tells the module how ONE game system keeps its characters' harm:
      { id, label, systems: [game.system.id ...] (empty = a fallback for any system), labels: { broken?, despair?, stress? },
        has: { crit, stress, despair }, include(actor), stats(actor) -> { health: {value,max}|null, resolve: {value,max}|null },
-       strength(stat, from, to, max, actor) -> 0..1, critOf(item, table) -> { n, tier } | null,
-       states(actor, stats, crits, statuses) -> { broken, dying, dead, despair } }
+       strength(stat, from, to, max, actor) -> 0..1, minor?(actor) -> a quieter hit (e.g. minion groups), critOf(item, table) -> { n, tier } | null,
+       states(actor, stats, crits, statuses) -> { low (0..1), broken, dying, dead, despair } }
    Other modules add one with game.modules.get("moinens-screen-effects").api.registerPreset(preset). */
 import { invincible } from "./invincible.mjs";
 import { hitpoints } from "./hitpoints.mjs";

@@ -21,8 +21,17 @@
 export const GAP = 500;                    // ms between two big arrivals on one seat (merge inside it)
 export const SAFE = { gap: 1000, attack: 320, ceiling: 0.7 };
 export const CALM = { attack: 280, release: 900 };
-export const KINDS = ["hit", "crit", "stress"];
-export const STATES = ["broken", "dying", "dead", "despair"];
+/** moment kinds: hit and crit are BLOWS (they merge on arrival, drain the colour); stress is Resolve taken, push is Resolve SPENT
+    by choice (pushing a roll, a power's stress cost: book "Pushing Your Roll", "Stress"), a lighter look of the same cold pull */
+export const KINDS = ["hit", "crit", "stress", "push"];
+export const BLOWS = ["hit", "crit"];
+const PULLS = {
+  /* reach0 + reachS*s = how far the cold comes; pull = the breath-held overshoot; agit0/agitS = restlessness; drain per s */
+  stress: { dur: [1700, 1300], attack: 260, peak: [0.4, 0.55], reach: [0.32, 0.42], pull: [0.18, 900], agit: [0.4, 0.6], drain: 0.3 },
+  push: { dur: [1200, 800], attack: 220, peak: [0.26, 0.34], reach: [0.24, 0.28], pull: [0.1, 750], agit: [0.2, 0.3], drain: 0.12 }
+};
+/** lasting states; `low` is a LEVEL 0..1 (Health close to 0, before broken: lowLevel), the others are on / off */
+export const STATES = ["low", "broken", "dying", "dead", "despair"];
 export const STATE_FADE = { in: 1400, out: 1600 };   // ms a state takes to come in / go away
 
 export const clamp01 = (v) => (v > 1 ? 1 : v < 0 || !(v === v) ? 0 : v);
@@ -46,25 +55,30 @@ export function lossStrength(loss, max, prev = max) {
   return clamp01(0.22 + 0.78 * Math.sqrt(clamp01(frac * 1.25)));
 }
 
-/** The plan of one event: what it needs from the clock. `o` = { kind, strength 0..1, tier, safe, calm } */
+/** a MINOR hit (a minion group losing members: owner 2026-12-06 "quieter"): this share of a hit's peak, one soft thud, a short hold */
+export const MINOR = { peak: 0.65, thud: 0.6, hold: 0.5 };
+
+/** The plan of one event: what it needs from the clock. `o` = { kind, strength 0..1, tier, safe, calm, minor (hit only) } */
 export function planEvent(o) {
   const kind = KINDS.includes(o?.kind) ? o.kind : "hit";
-  const safe = !!o?.safe, calm = !!o?.calm;
+  const safe = !!o?.safe, calm = !!o?.calm, minor = kind === "hit" && !!o?.minor;
   let s = clamp01(o?.strength ?? 0.5);
   const tier = kind === "crit" ? (TIERS.includes(o?.tier) ? o.tier : "wound") : null;
   if (kind === "crit") s = Math.max(s, tierK(tier));
   const k = tier ? TIERS.indexOf(tier) / 4 : 0;
-  const dur = kind === "hit" ? 1100 + 1300 * s : kind === "stress" ? 1700 + 1300 * s : 2600 + 1800 * k;
-  const attack = calm ? CALM.attack : safe ? SAFE.attack : kind === "stress" ? 260 : 70;
-  const peak = Math.min(safe ? SAFE.ceiling : 1, kind === "stress" ? 0.4 + 0.55 * s : 0.45 + 0.55 * s);
+  const pull = PULLS[kind];
+  const dur = kind === "hit" ? 1100 + 1300 * s : pull ? pull.dur[0] + pull.dur[1] * s : 2600 + 1800 * k;
+  const attack = calm ? CALM.attack : safe ? SAFE.attack : pull ? pull.attack : 70;
+  const peak = Math.min(safe ? SAFE.ceiling : 1, (pull ? pull.peak[0] + pull.peak[1] * s : 0.45 + 0.55 * s) * (minor ? MINOR.peak : 1));
   /* the heart's thuds (ms after the start, relative weight): one for a hit, a double beat for a big one or a crit, a ringing four
      for a lethal crit; none on calm seats, only the first on photosensitive ones */
-  let thuds = kind === "stress" ? [] : [[0, 1]];
-  if (kind === "hit" && s > 0.55) thuds.push([430, 0.6]);
+  let thuds = pull ? [] : [[0, 1]];
+  if (kind === "hit" && s > 0.55 && !minor) thuds.push([430, 0.6]);
+  if (minor) thuds = [[0, MINOR.thud]];
   if (kind === "crit") thuds = tier === "scratch" ? [[0, 0.8]] : [[0, 1], [420, 0.75], ...(k >= 0.75 ? [[1150, 0.55], [1560, 0.4]] : [])];
   if (calm) thuds = [];
   else if (safe) thuds = thuds.slice(0, 1).map(([at, w]) => [at, w * 0.5]);
-  return { kind, tier, s, dur, attack, peak, thuds, safe, calm, hold: kind === "crit" ? 500 + 700 * k : 120 + 220 * s };
+  return { kind, tier, s, dur, attack, peak, thuds, safe, calm, minor, hold: (kind === "crit" ? 500 + 700 * k : 120 + 220 * s) * (minor ? MINOR.hold : 1) };
 }
 
 /** amplitude 0..1 of plan p at t ms (rise, hold, fall to 0 at dur) */
@@ -90,11 +104,12 @@ export function eventLayers(p, t) {
   if (a <= 0) return z;
   const grow = p.calm ? 1 : easeOut(t / (p.kind === "crit" ? 650 : 480));
   const th = thudAt(p, t), q = a / Math.max(p.peak, 1e-3);
-  if (p.kind === "stress") {
-    /* the dark pulls in like a breath held (tunnel), overshoots a little, settles back out as it fades */
-    const pull = p.calm ? 0 : 0.18 * bump(t - 60, 900) * p.s;
-    z.ink = { amp: a, reach: clamp01((0.32 + 0.42 * p.s) * (p.calm ? 1 : easeOut(t / 520)) * (0.55 + 0.45 * q) + pull), cold: 1, agit: clamp01(0.4 + 0.6 * p.s) * q };
-    z.drain = 0.3 * p.s * q;
+  const P = PULLS[p.kind];
+  if (P) {
+    /* the dark pulls in like a breath held (tunnel), overshoots a little, settles back out as it fades (a push: less of all of it) */
+    const pull = p.calm ? 0 : P.pull[0] * bump(t - 60, P.pull[1]) * p.s;
+    z.ink = { amp: a, reach: clamp01((P.reach[0] + P.reach[1] * p.s) * (p.calm ? 1 : easeOut(t / 520)) * (0.55 + 0.45 * q) + pull), cold: 1, agit: clamp01(P.agit[0] + P.agit[1] * p.s) * q };
+    z.drain = P.drain * p.s * q;
     return z;
   }
   const crit = p.kind === "crit", k = crit ? TIERS.indexOf(p.tier) / 4 : 0;
@@ -126,8 +141,28 @@ export function dyingBeat(t) {
   return skip ? 0.15 * beat(t, period) : beat(t + 0.07 * Math.sin(n * 1.7), period);
 }
 
+/** Health close to 0 before broken (owner 2026-12-06: a subtle heartbeat that builds). The book and the system have no wound
+    threshold above 0 (Health 0 = broken is the only one), so this is PROVISIONAL (dev/design.md): it starts at LOW.start of the
+    bar and builds to 1 at the last point; minions excluded by the preset. */
+export const LOW = { start: 0.4, floor: 0.45 };
+export function lowLevel(value, max) {
+  if (!(max > 0) || !(value > 0)) return 0;
+  const f = value / max;
+  if (f > LOW.start + 1e-9) return 0;
+  const last = 1 / max;                                    // the last point before broken: the full beat
+  return clamp01(LOW.floor + (1 - LOW.floor) * (LOW.start - f) / Math.max(1e-6, LOW.start - last));
+}
+
+/** States as the renderer and the hooks take them: `low` a level 0..1 (2 decimals: no churn), the others booleans. */
+export function normStates(s) {
+  return Object.fromEntries(STATES.map((k) => [k, k === "low" ? Math.round(clamp01(Number(s?.[k]) || (s?.[k] === true ? 1 : 0)) * 100) / 100 : !!s?.[k]]));
+}
+export const sameStates = (a, b) => { const x = normStates(a), y = normStates(b); return STATES.every((k) => x[k] === y[k]); };
+
 /** The look of the lasting states at full strength, before breathing. */
 export const STATE_LOOK = {
+  /* reachK: the reach a low level keeps (a first beat must already show at the edge; the level then mostly adds strength) */
+  low: { ink: { amp: 0.55, reach: 0.4, cold: 0.05, agit: 0.15 }, red: { amp: 0.3, reach: 0.32 }, drain: 0.2, lids: 0, beatGain: 0.35, period: 1.05, reachK: 0.6 },
   broken: { ink: { amp: 0.8, reach: 0.5, cold: 0.1, agit: 0.25 }, red: { amp: 0.42, reach: 0.38 }, drain: 0.6, lids: 0.14, beatGain: 0.3, period: 1.45 },
   dying: { ink: { amp: 0.86, reach: 0.56, cold: 0, agit: 0.35 }, red: { amp: 0.6, reach: 0.5 }, drain: 0.72, lids: 0.22, beatGain: 0.4, period: 0.92 },
   dead: { ink: { amp: 0.92, reach: 0.64, cold: 0.05, agit: 0.08 }, red: { amp: 0, reach: 0 }, drain: 1, lids: 0.32, beatGain: 0, period: 0 },
@@ -155,16 +190,17 @@ export function stateLayers(w, t, calm = false, safe = false) {
     if (!calm) {
       if (id === "despair") breath = 0.05 * Math.sin(t * 2 * Math.PI / 5.5);
       if (id === "broken") { b = beat(t, L.period); breath = 0.03 * Math.sin(t * 2 * Math.PI / 4.2); }
+      if (id === "low") { b = beat(t, L.period); breath = 0.02 * Math.sin(t * 2 * Math.PI / 4.8); }
       if (id === "dying") { b = dyingBeat(t); breath = 0.02 * Math.sin(t * 2 * Math.PI / 3.1); }
     }
     const g = safe ? 0.4 : 1;
-    const inkAmp = k * L.ink.amp;
+    const inkAmp = k * L.ink.amp, kr = (L.reachK ?? 0) + (1 - (L.reachK ?? 0)) * k;
     z.ink.amp = Math.max(z.ink.amp, inkAmp);
-    z.ink.reach = Math.max(z.ink.reach, k * clamp01(L.ink.reach + breath + 0.03 * b * g));
+    z.ink.reach = Math.max(z.ink.reach, kr * clamp01(L.ink.reach + breath + 0.03 * b * g));
     z.ink.agit = Math.max(z.ink.agit, k * L.ink.agit);
     coldW += inkAmp * L.ink.cold; inkW += inkAmp;
     z.red.amp = Math.max(z.red.amp, k * clamp01(L.red.amp + L.beatGain * b * g));
-    z.red.reach = Math.max(z.red.reach, k * clamp01(L.red.reach + 0.1 * b * g));
+    z.red.reach = Math.max(z.red.reach, kr * clamp01(L.red.reach + 0.1 * b * g));
     z.drain = Math.max(z.drain, k * L.drain);
     /* the lids: a slow heavy blink while dying (every ~6 s), else a still droop */
     let lids = L.lids;
@@ -209,10 +245,10 @@ export function arrival(live, p, now) {
 }
 /** The merged plan of an old live plan and a new one (strength max; crit > hit > stress for the kind; the longer tier wins). */
 export function mergePlans(a, b) {
-  const rank = { stress: 0, hit: 1, crit: 2 };
+  const rank = { push: -1, stress: 0, hit: 1, crit: 2 };
   const kind = rank[b.kind] > rank[a.kind] ? b.kind : a.kind;
   const tier = [a.tier, b.tier].filter(Boolean).sort((x, y) => TIERS.indexOf(y) - TIERS.indexOf(x))[0];
-  return planEvent({ kind, tier, strength: Math.max(a.s, b.s), safe: a.safe || b.safe, calm: a.calm || b.calm });
+  return planEvent({ kind, tier, strength: Math.max(a.s, b.s), safe: a.safe || b.safe, calm: a.calm || b.calm, minor: !!a.minor && !!b.minor });
 }
 
 /** Keyframes of the drain (0..1) of plan p, for a Web Animation on the page: [{ offset, value }] (n samples). */

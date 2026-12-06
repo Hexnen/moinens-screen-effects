@@ -8,7 +8,18 @@
            biased toward the struck token's side of the screen (uFocus)
      lids  heavier top and bottom (a drooping, blinking look while broken / dying / dead)
    The middle of the screen stays readable: everything is held back inside a central ellipse (a dead hero's screen less so).
-   A photosensitive seat (uSafe) gets a duller, browner red. Dithered against banding. */
+   A photosensitive seat (uSafe) gets a duller, browner red. Dithered against banding.
+
+   TWO PASSES of the same program (uPass), each on its own canvas (render/worker.mjs, render/overlay.mjs):
+     0  the multiply factor above (ink, red, lids), on #mse-canvas (mix-blend-mode: multiply);
+     1  the RED RIM again as a premultiplied blood-red colour with alpha, on #mse-canvas-red (normal blending, over pass 0).
+   Multiply only darkens: over a dark night map a red factor turns the dark ground darker but not red, so the rim read as plain
+   darkening (owner, 2026-12-06 live check). Pass 1 lays the same rim's own red over it, so the hit reads RED on dark and bright
+   maps alike; it brings colour, not darkness (its alpha is a fraction of the rim's, so the rim's size, timing and darkening stay
+   those of pass 0). Pass 1 skips the ink. */
+
+/** pass 1's alpha as a fraction of the rim's strength (tuned on a dark night map: red shows, the rim does not grow) */
+export const RED_OVER = 0.5;
 
 export const VERT = `#version 300 es
 in vec2 aPos;
@@ -23,7 +34,9 @@ uniform vec4 uInk;     // amp, reach, cold, agitation
 uniform vec4 uRed;     // amp, reach, thud, hot (hot = how hard the thud shoves)
 uniform vec4 uMisc;    // focus x, focus y (0..1, y down), lids, dead
 uniform vec4 uOpt;     // safe, master, seed, frozen
+uniform float uPass;   // 0 multiply factor, 1 the red rim's own colour (premultiplied, normal blending)
 
+const float RED_OVER = ${RED_OVER.toFixed(3)}; // how much of the rim's own red lies over the multiply pass (0..1)
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -67,6 +80,8 @@ void main() {
   float e = edgeOf(n);
   float eL = max(e, abs(n.y) * (1.0 + 1.6 * lids) - 0.55 * lids);   // lids: the top and bottom come in first
 
+  vec3 M = vec3(1.0);
+  if (uPass < 0.5) {
   // ---- ink: smoke that closes in from the edges ----
   float agit = uInk.w;
   vec2 q = p * 1.35 + seed;
@@ -80,7 +95,8 @@ void main() {
   fil = smoothstep(0.52, 0.78, fil) * smoothstep(inner - 0.2, inner + 0.3, eI);
   aI = clamp(max(aI, fil * 0.45) * uInk.x, 0.0, 0.96);
   vec3 inkTint = mix(vec3(0.10, 0.095, 0.10), vec3(0.06, 0.085, 0.15), uInk.z);
-  vec3 M = mix(vec3(1.0), inkTint, aI);
+  M = mix(vec3(1.0), inkTint, aI);
+  }
 
   // ---- red: the pain rim and its vessels ----
   vec2 f = (uMisc.xy * 2.0 - 1.0);
@@ -111,6 +127,17 @@ void main() {
   // the readable middle: held back inside a central ellipse (a dead hero's screen keeps less)
   float keep = mix(smoothstep(0.16, 0.62, e), smoothstep(0.0, 0.5, e) * 0.65 + 0.35, dead);
   float k = keep * uOpt.y;
+  if (uPass > 0.5) {
+    // the rim's own red: bright enough to show over near-black ground, deep toward the border and in the vessels, a beat darker
+    // on a thud; a photosensitive seat gets the same dull brown as pass 0 and less of it
+    vec3 glow = mix(vec3(0.58, 0.04, 0.05), vec3(0.2, 0.008, 0.018), rim);
+    glow = mix(glow, vec3(0.17, 0.006, 0.014), ves * 0.7);
+    glow *= 1.0 - 0.2 * uRed.z;
+    glow = mix(glow, vec3(dot(glow, vec3(0.5, 0.3, 0.2))) * vec3(1.15, 0.85, 0.75), 0.55 * safe);
+    float a = clamp(aR * k * RED_OVER * (1.0 - 0.35 * safe), 0.0, 1.0);
+    fragColor = vec4(glow * a, a);
+    return;
+  }
   M = mix(vec3(1.0), M, k);
   // dither: one 8-bit step of noise against banding in the dark gradients
   M += (hash(gl_FragCoord.xy + fract(t) * 61.0 * (1.0 - uOpt.w)) - 0.5) / 255.0;

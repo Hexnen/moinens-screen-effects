@@ -21,7 +21,7 @@ export function makeConfig({ preset, preview }) {
     async _prepareContext() {
       const P = preset();
       const tableOff = new Set(get("tableOff", []) ?? []), off = new Set(get("off", []) ?? []);
-      const has = (id) => (id === "crit" ? P?.has?.crit : id === "stress" ? P?.has?.stress : id === "despair" ? P?.has?.despair : !!P);
+      const has = (id) => (id === "crit" ? P?.has?.crit : id === "stress" || id === "push" ? P?.has?.stress : id === "despair" ? P?.has?.despair : !!P);
       return {
         gm: !!game.user?.isGM,
         preset: P ? game.i18n.localize(P.label ?? P.id) : game.i18n.localize("MSE.Preset.None"),

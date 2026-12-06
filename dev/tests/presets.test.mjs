@@ -1,5 +1,5 @@
 import { t, ok, eq } from "./_t.mjs";
-import { invincible, critOf, critNumber } from "../../scripts/presets/invincible.mjs";
+import { invincible, critOf, critNumber, MINION } from "../../scripts/presets/invincible.mjs";
 import { hitpoints } from "../../scripts/presets/hitpoints.mjs";
 import { pickPreset, registerPreset, getPreset } from "../../scripts/presets/index.mjs";
 
@@ -12,9 +12,12 @@ t("invincible: stats read derived health / resolve; minions have no resolve effe
   eq(invincible.stats(hero(3, 8, 2, 6)), { health: { value: 3, max: 8 }, resolve: { value: 2, max: 6 } });
   eq(invincible.stats(hero(3, 10, 2, 6, "minions")).resolve, null);
 });
-t("invincible: minions read a loss against the members there were", () => {
-  const a = invincible.strength("health", 3, 2, 10, { type: "minions" }), b = invincible.strength("health", 3, 2, 10, { type: "npc" });
-  ok(a > b, "1 of 3 minions is a big loss; 1 of 10 health is not");
+t("invincible: minions are quieter: a minor hit, weaker than any character's hit, growing a little per member, capped", () => {
+  const m = (from, to) => invincible.strength("health", from, to, 10, { type: "minions" });
+  ok(m(3, 2) < invincible.strength("health", 10, 9, 10, { type: "npc" }), "one member lost < a character's lightest loss");
+  ok(m(5, 3) > m(5, 4), "two members lost read a little more than one");
+  ok(m(10, 0) <= MINION.cap + 1e-9, "a whole group lost stays under the cap");
+  ok(invincible.minor({ type: "minions" }) && !invincible.minor({ type: "superhero" }));
 });
 t("invincible: crit numbers by name, id, flag; tiers", () => {
   eq(critNumber({ name: "Skewered!" }), 11);
@@ -27,7 +30,7 @@ t("invincible: crit numbers by name, id, flag; tiers", () => {
   eq(critOf({ type: "gear", name: "Skewered!" }), null);
 });
 t("invincible: states", () => {
-  const S = (a, crits = [], st = new Set()) => invincible.states(a, invincible.stats(a), crits, st);
+  const S = (a, crits = [], st = new Set()) => { const { low, ...rest } = invincible.states(a, invincible.stats(a), crits, st); return rest; };
   eq(S(hero(3, 8, 2, 6)), { broken: false, dying: false, dead: false, despair: false });
   eq(S(hero(0, 8, 2, 6)), { broken: true, dying: false, dead: false, despair: false });
   eq(S(hero(0, 8, 2, 6), [{ tier: "lethal" }]), { broken: false, dying: true, dead: false, despair: false });

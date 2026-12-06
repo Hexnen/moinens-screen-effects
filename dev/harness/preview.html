@@ -33,6 +33,7 @@
   const tok = document.getElementById("tok");
   tok.style.backgroundImage = `url("/data/${q.get("tok") ?? "ai-image-gen/invincible/actor-superhero/atom-eve-mx2cshlgqn1_cutout.webp"}")`;
   const fx = Number(q.get("fx") ?? 0.42), fy = Number(q.get("fy") ?? 0.55);
+  if (q.get("tok") === "none") tok.style.visibility = "hidden";        // a map still that already shows its tokens
   tok.style.left = `${fx * 100}%`; tok.style.top = `${fy * 100}%`;
   const ov = createOverlay({ prefs: { safe: q.has("safe"), calm: q.has("calm"), master: Number(q.get("master") ?? 1), drain: !q.has("nodrain") } });
   window.__mse = { ov, ready: ov.start().then((mode) => { ov.setPrefs({}); return mode; }), label: (t) => { document.getElementById("label").textContent = t; }, focus: () => {

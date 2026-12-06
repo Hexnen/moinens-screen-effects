@@ -1,5 +1,5 @@
-/* Moinen's Screen Effects: the settings. The TABLE's (world, the GM sets them): on/off, who sees, the preset, landing after the token
-   reactions, the effects switched off for everyone. Each SCREEN's own (client): show here, strength, reduce motion, drain the colour,
+/* Moinen's Screen Effects: the settings. The TABLE's (world, the GM sets them): on/off, who sees, the GM seeing the tokens they
+   control, the preset, landing after the token reactions, the effects switched off for everyone. Each SCREEN's own (client): show here, strength, reduce motion, drain the colour,
    the effects switched off here. Foundry's photosensitive mode and the system's reduced-motion preference are read live as well. */
 import { MOD } from "../consts.mjs";
 import { AUDIENCES } from "../core/audience.mjs";
@@ -19,6 +19,7 @@ export function registerSettings(onChange) {
     name: "MSE.Settings.Preset.Name", hint: "MSE.Settings.Preset.Hint", scope: "world", config: true,
     type: new B.StringField({ initial: "auto", choices: { auto: "MSE.Preset.Auto", ...Object.fromEntries(presetIds().map((id) => [id, `MSE.Preset.${id}`])), none: "MSE.Preset.None" } })
   });
+  reg("gmControlled", { name: "MSE.Settings.GmControlled.Name", hint: "MSE.Settings.GmControlled.Hint", scope: "world", config: true, type: new B.BooleanField({ initial: true }) });
   reg("afterReactions", { name: "MSE.Settings.AfterReactions.Name", hint: "MSE.Settings.AfterReactions.Hint", scope: "world", config: true, type: new B.BooleanField({ initial: true }) });
   reg("tableOff", { scope: "world", config: false, type: new B.ArrayField(new B.StringField(), { initial: [] }) });
   /* ---- this screen's ---- */

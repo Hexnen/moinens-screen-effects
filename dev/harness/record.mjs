@@ -14,6 +14,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.resolve(HERE, "../shots");
 const PORT = 30970, DBG = 9779, FPS = 30, W = 1600, H = 900;
 
+/* a dark night map (a still of a live check, dev/shots/dark-map.jpg, not committed: dev/shots is ignored) with the struck token in the middle */
+const DARK = "map=modules/moinens-screen-effects/dev/shots/dark-map.jpg&tok=none&fx=0.5&fy=0.5";
 /* scenarios: q = preview query, dur ms, steps [{ at, play | states | label }] (focus "tok" = the token picture's place) */
 const S = {
   "hit-light": { dur: 2600, steps: [{ at: 0, label: "Hit: light (1 of 8 Health)" }, { at: 300, play: { kind: "hit", strength: 0.32 } }] },
@@ -28,6 +30,18 @@ const S = {
   "recover": { dur: 4200, steps: [{ at: 0, label: "Rally: broken ends (fade out)" }, { at: 0, states: { broken: true }, instant: true }, { at: 900, states: {} }] },
   "hit-heavy-safe": { q: "safe", dur: 3400, steps: [{ at: 0, label: "Photosensitive seat: heavy hit" }, { at: 300, play: { kind: "hit", strength: 0.9 } }] },
   "crit-calm": { q: "calm", dur: 4200, steps: [{ at: 0, label: "Reduced motion: crit (fade only)" }, { at: 300, play: { kind: "crit", tier: "grave", strength: 0.9 } }] },
+  "hit-dark": { q: DARK, dur: 3000, steps: [{ at: 0, label: "Dark map: hit (2 of 8 Health)" }, { at: 300, play: { kind: "hit", strength: 0.5 } }] },
+  "hit-heavy-dark": { q: DARK, dur: 3400, steps: [{ at: 0, label: "Dark map: heavy hit (5 of 8 Health)" }, { at: 300, play: { kind: "hit", strength: 0.9 } }] },
+  "crit-dark": { q: DARK, dur: 4200, steps: [{ at: 0, label: "Dark map: critical injury (Beaten up! 4)" }, { at: 300, play: { kind: "crit", tier: "wound", strength: 0.7 } }] },
+  "hit-heavy-safe-dark": { q: `safe&${DARK}`, dur: 3400, steps: [{ at: 0, label: "Dark map, photosensitive seat: heavy hit" }, { at: 300, play: { kind: "hit", strength: 0.9 } }] },
+  "push": { dur: 3000, steps: [{ at: 0, label: "Pushing a roll: 1 stress spent by choice (lighter than stress)" }, { at: 300, play: { kind: "push", strength: 0.4 } }] },
+  "push-vs-stress": { dur: 6200, steps: [{ at: 0, label: "Push (chosen): 2 of 6 Resolve" }, { at: 300, play: { kind: "push", strength: 0.55 } }, { at: 2900, label: "Stress taken: 2 of 6 Resolve" }, { at: 3100, play: { kind: "stress", strength: 0.55 } }] },
+  "push-safe": { q: "safe", dur: 3000, steps: [{ at: 0, label: "Photosensitive seat: push" }, { at: 300, play: { kind: "push", strength: 0.55 } }] },
+  "low-health": { dur: 9000, steps: [{ at: 0, label: "Low Health: 2 of 6 (heartbeat begins)" }, { at: 200, states: { low: 0.54 } }, { at: 4200, label: "Hit to 1 of 6: the beat grows" }, { at: 4400, play: { kind: "hit", strength: 0.4 } }, { at: 4600, states: { low: 1 } }] },
+  "low-health-dark": { q: DARK, dur: 6000, steps: [{ at: 0, label: "Dark map: Health 1 of 6" }, { at: 0, states: { low: 1 }, instant: true }] },
+  "low-calm": { q: "calm", dur: 5000, steps: [{ at: 0, label: "Reduced motion: Health 1 of 6 (no beat)" }, { at: 200, states: { low: 1 } }] },
+  "low-safe": { q: "safe", dur: 5000, steps: [{ at: 0, label: "Photosensitive seat: Health 1 of 6 (softer beat)" }, { at: 0, states: { low: 1 }, instant: true }] },
+  "minion": { dur: 6400, steps: [{ at: 0, label: "Minions: 1 member lost (minor hit)" }, { at: 300, play: { kind: "hit", strength: 0.2, minor: true } }, { at: 2100, label: "Minions: 4 members lost in one blow (one merged minor hit)" }, { at: 2300, play: { kind: "hit", strength: 0.35, minor: true } }, { at: 4100, label: "For scale: a hero's lightest hit (1 of 20 Health)" }, { at: 4300, play: { kind: "hit", strength: 0.26 } }] },
   "volley": { dur: 4200, steps: [{ at: 0, label: "Three blows inside a second (merged: max 2 arrivals/s)" }, { at: 300, play: { kind: "hit", strength: 0.4 } }, { at: 550, play: { kind: "hit", strength: 0.5 } }, { at: 1000, play: { kind: "hit", strength: 0.7 } }] }
 };
 

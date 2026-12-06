@@ -6,9 +6,15 @@
      - injuries 10 and 11 kill unless stabilized (we show DYING while broken), 12 and 13+ are death (DEAD);
      - Resolve 0 = "stressed out": the hero still acts but cannot push (book "Stress"); the owner's look for it: a darker vignette;
      - CHALLENGE actors reuse the two fields as Challenge Rating / Time Limit: never a character, excluded; VEHICLES use Health as
-       Durability and take no crits: excluded (a pending owner question, see dev/design.md);
-     - MINIONS: Health = members left (max is always 10), no critical injuries: a loss reads against the members there were. */
-import { lossStrength, tierOfRoll } from "../core/envelope.mjs";
+       Durability and take no crits: excluded, so a vehicle's Health drop never touches its driver's screen (owner, 2026-12-06);
+     - MINIONS: Health = members left (max is always 10), no critical injuries, no heartbeat: QUIETER (owner, 2026-12-06): members
+       lost in one change are ONE weak hit that grows a little per member, capped below a light single hit (MINION);
+     - Health close to 0 before broken: the `low` heartbeat level (core/envelope.mjs lowLevel, provisional threshold). */
+import { lossStrength, tierOfRoll, lowLevel } from "../core/envelope.mjs";
+
+/** a minion group's hit: base + per member lost after the first, never above cap (a single character's lightest hit is 0.22+) */
+export const MINION = { base: 0.2, per: 0.05, cap: 0.4 };
+export const minionStrength = (lost) => (lost > 0 ? Math.min(MINION.cap, MINION.base + MINION.per * (Math.ceil(lost) - 1)) : 0);
 
 /** The table's results by the injury's English name (book, "Critical Injuries"); the live table read by the Foundry side wins. */
 export const CRIT_BY_NAME = {
@@ -61,9 +67,11 @@ export const invincible = {
   },
   strength(stat, from, to, max, actor) {
     const loss = from - to;
-    if (actor?.type === "minions") return lossStrength(loss, from, from);       // members lost of those there were
+    if (actor?.type === "minions") return minionStrength(loss);
     return lossStrength(loss, max, from);
   },
+  /** a minion group's hit is a MINOR one (core/envelope.mjs MINOR) */
+  minor: (actor) => actor?.type === "minions",
   critOf,
   /** the lasting states: crits = [{ n, tier }] of the actor's injuries, statuses = Set of status ids */
   states(actor, stats, crits = [], statuses = new Set()) {
@@ -73,6 +81,7 @@ export const invincible = {
     const dead = statuses.has("dead") || (broken && fatal) || (actor?.type !== "minions" && fatal);
     const dying = !dead && broken && crits.some((c) => c.tier === "lethal");
     const despair = !!r && r.max > 0 && r.value <= 0 && !dead;
-    return { broken: broken && !dead && !dying, dying, dead, despair };
+    const low = actor?.type === "minions" || !h ? 0 : lowLevel(h.value, h.max);
+    return { low, broken: broken && !dead && !dying, dying, dead, despair };
   }
 };

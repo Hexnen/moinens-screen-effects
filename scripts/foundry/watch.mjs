@@ -2,14 +2,16 @@
      - Health / Resolve of a character dropped (updateActor; an unlinked token's updateToken delta) -> a moment (core/moments.mjs);
        the values before the change come from this seat's own record of each character (Foundry's update hooks do not carry them);
      - a critical injury came (createItem, the preset's critOf) -> the moment becomes a crit (or a late wave of one);
+     - a Resolve drop is a chosen spend (push) when the same user's roll message of that character came or went around it
+       (create / update / deleteChatMessage, core/moments.mjs chosenSpend), else stress taken;
      - the worn character's lasting states (broken / dying / dead / resolve at zero) are worked out again whenever anything that can
        change them happens (its stats, items, statuses, which token this seat controls, the user's character).
    Who sees what: core/audience.mjs; what each seat switched off: settings.mjs effectOn. A moment of a character waits for its blow
    to be shown (foundry/sequence.mjs), and a lasting state that the same blow brings waits for that moment, so the blow lands first. */
 import { MOD, LOG, HOOK_MOMENT, HOOK_STATES } from "../consts.mjs";
-import { createMoments } from "../core/moments.mjs";
+import { createMoments, chosenSpend, SPEND } from "../core/moments.mjs";
 import { seesMoment, wornBy } from "../core/audience.mjs";
-import { STATES } from "../core/envelope.mjs";
+import { STATES, normStates, sameStates } from "../core/envelope.mjs";
 import { get, effectOn } from "./settings.mjs";
 
 export function createWatch({ overlay, sequencer, preset }) {
@@ -18,6 +20,7 @@ export function createWatch({ overlay, sequencer, preset }) {
   const table = { byName: new Map(), byId: new Map(), read: false };
   let lastControlled = null;                      // actor uuid of the token this seat controlled last
   let worn = { key: null, states: {} }, heldStates = null, statesTimer = 0;
+  const rolls = new Map();                        // actor uuid -> [{ at, user }] its roll messages lately (a push's evidence)
   const warn = (err) => console.warn(LOG, err);
 
   const snap = (actor) => { try { return P?.include(actor) ? P.stats(actor) : null; } catch { return null; } };
@@ -36,6 +39,7 @@ export function createWatch({ overlay, sequencer, preset }) {
     setTimer: (f, ms) => setTimeout(f, ms),
     clearTimer: (t) => clearTimeout(t),
     gate: async (m) => { await sequencer.afterBlow(m.meta?.tokens ?? [], m.t0); },
+    spend: (key, drop) => chosenSpend(rolls.get(key), drop),
     play: (list) => { for (const ev of list) playOne(ev); if (heldStates) { const h = heldStates; heldStates = null; clearTimeout(statesTimer); statesTimer = setTimeout(() => applyStates(h), 350); } }
   });
 
@@ -50,9 +54,11 @@ export function createWatch({ overlay, sequencer, preset }) {
   }
   function mayShow(actor) {
     try {
+      const toks = tokensOf(actor);
       return seesMoment({
         isGM: !!game.user?.isGM, owns: !!actor?.isOwner, playerOwned: !!actor?.hasPlayerOwner, audience: get("audience", "owners"),
-        tokenVisible: tokensOf(actor).some((t) => t?.isVisible ?? t?.visible)
+        tokenVisible: toks.some((t) => t?.isVisible ?? t?.visible),
+        controlled: toks.some((t) => t?.controlled), gmControlled: get("gmControlled", true) !== false
       });
     } catch { return false; }
   }
@@ -60,11 +66,12 @@ export function createWatch({ overlay, sequencer, preset }) {
     const actor = fromUuidSync(ev.key);
     const kind = ev.kind;
     const shown = !!actor && effectOn(kind) && mayShow(actor) && overlay.mode !== "none";
-    if (shown) overlay.play({ kind, strength: ev.strength, tier: ev.tier, focus: focusOf(actor) });
-    try { Hooks.callAll(HOOK_MOMENT, { actor: ev.key, kind, strength: ev.strength, tier: ev.tier ?? null, shown }); } catch (err) { warn(err); }
+    /* only the look's numbers go to the screen: never the injury's name or any text (owner, 2026-12-06: no injury name on screen) */
+    if (shown) overlay.play({ kind, strength: ev.strength, tier: ev.tier, minor: !!ev.minor, focus: focusOf(actor) });
+    try { Hooks.callAll(HOOK_MOMENT, { actor: ev.key, kind, strength: ev.strength, tier: ev.tier ?? null, minor: !!ev.minor, shown }); } catch (err) { warn(err); }
   }
 
-  function changed(actor) {
+  function changed(actor, by = null) {
     if (!P || !actor) return;
     const k = keyOf(actor), now = snap(actor);
     if (!k || !now) return;
@@ -72,12 +79,13 @@ export function createWatch({ overlay, sequencer, preset }) {
     record.set(k, now);
     if (was) {
       const meta = { tokens: tokensOf(actor).map((t) => t.id) };
+      const minor = !!P.minor?.(actor);
       for (const stat of ["health", "resolve"]) {
         const a = was[stat], b = now[stat];
         if (!a || !b || !(b.value < a.value)) continue;
         if (stat === "resolve" && !P.has?.stress) continue;
         const strength = P.strength(stat, a.value, b.value, b.max, actor);
-        if (strength > 0) moments.drop(k, { stat, strength, from: a.value, to: b.value, max: b.max, meta });
+        if (strength > 0) moments.drop(k, { stat, strength, from: a.value, to: b.value, max: b.max, meta, by, minor });
       }
     }
     if (k === worn.key || worn.key === null) refreshStates();
@@ -107,23 +115,23 @@ export function createWatch({ overlay, sequencer, preset }) {
       let ch = game.user?.character ?? null;
       const chTok = ch?.getActiveTokens?.(false, false)?.[0];
       if (chTok?.actor) ch = chTok.actor;
-      const id = wornBy({ isGM: !!game.user?.isGM, audience: get("audience", "owners"), controlled, lastControlled, character: ch && P?.include(ch) ? { id: ch.uuid } : null });
+      const id = wornBy({ isGM: !!game.user?.isGM, audience: get("audience", "owners"), gmControlled: get("gmControlled", true) !== false, controlled, lastControlled, character: ch && P?.include(ch) ? { id: ch.uuid } : null });
       return id ? fromUuidSync(id) : null;
     } catch (err) { warn(err); return null; }
   }
   function statesOf(actor) {
-    const none = Object.fromEntries(STATES.map((s) => [s, false]));
+    const none = normStates({});
     if (!actor || !P) return none;
     try {
       const s = P.states(actor, P.stats(actor), critsOf(actor), actor.statuses ?? new Set());
       if (!effectOn("broken")) { s.broken = false; s.dying = false; s.dead = false; }
       if (!effectOn("despair")) s.despair = false;
-      return { ...none, ...s };
+      if (!effectOn("low")) s.low = 0;
+      return normStates(s);
     } catch (err) { warn(err); return none; }
   }
   function applyStates({ key, states }) {
-    const same = key === worn.key && STATES.every((s) => !!states[s] === !!worn.states[s]);
-    if (same) return;
+    if (key === worn.key && sameStates(states, worn.states)) return;
     const instant = key !== worn.key;        // another character worn now (a token selected): its states are there at once
     worn = { key, states };
     overlay.setStates(states, { instant: instant && STATES.some((s) => states[s]) });
@@ -142,8 +150,22 @@ export function createWatch({ overlay, sequencer, preset }) {
   const soon = () => { clearTimeout(refreshT); refreshT = setTimeout(refreshStates, 60); };
 
   /* ---------------- hooks ---------------- */
-  Hooks.on("updateActor", (actor, changes) => { try { if (changes?.system || changes?.items) changed(actor); } catch (err) { warn(err); } });
-  Hooks.on("updateToken", (doc, changes) => { try { if (changes?.delta && doc.actor) changed(doc.actor); } catch (err) { warn(err); } });
+  Hooks.on("updateActor", (actor, changes, options, userId) => { try { if (changes?.system || changes?.items) changed(actor, userId); } catch (err) { warn(err); } });
+  Hooks.on("updateToken", (doc, changes, options, userId) => { try { if (changes?.delta && doc.actor) changed(doc.actor, userId); } catch (err) { warn(err); } });
+  /* roll messages of a character: the evidence that its next Resolve drop by the same user is a push / a power's cost */
+  const rolled = (msg, userId) => {
+    try {
+      if (!msg?.rolls?.length) return;
+      const k = keyOf(msg.speakerActor ?? null);
+      if (!k) return;
+      const t = performance.now(), list = (rolls.get(k) ?? []).filter((r) => t - r.at < SPEND.before + SPEND.after);
+      list.push({ at: t, user: userId ?? msg.author?.id ?? null });
+      rolls.set(k, list);
+    } catch (err) { warn(err); }
+  };
+  Hooks.on("createChatMessage", (msg, options, userId) => { rolled(msg, userId); });
+  Hooks.on("updateChatMessage", (msg, changes, options, userId) => { if (changes?.rolls) rolled(msg, userId); });
+  Hooks.on("deleteChatMessage", (msg, options, userId) => { rolled(msg, userId); });
   Hooks.on("createItem", (item) => {
     try {
       const actor = item.parent;

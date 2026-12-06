@@ -4,13 +4,19 @@
    The loop runs only while something is visible (events running, a state on or fading); idle = no frames at all. A lasting state
    alone is drawn at 30 frames a second (it moves slowly), a calm seat at 20; events at the display's rate.
 
-   Messages in:  init { canvas, w, h, prefs } | size { w, h } | prefs { safe, calm, master } | event { kind, strength, tier, focus }
-                 states { broken, dying, dead, despair } | clear | manual { on } | tick { t } (manual clock, ms) | probe
+   Two canvases, one context and one program each (the same shader, render/shader.mjs uPass): the multiply factor (canvas) and the
+   red rim's own colour over it (canvasRed, optional: without it, or when its context fails, the multiply pass alone is drawn).
+   The red pass is drawn only while there is red to show (else cleared once and left alone).
+
+   Messages in:  init { canvas, canvasRed?, w, h, prefs } | size { w, h } | prefs { safe, calm, master } | event { kind, strength, tier, minor, focus }
+                 states { low (0..1), broken, dying, dead, despair } | clear | manual { on } | tick { t } (manual clock, ms) | probe
    Messages out: ready { link } | fail { why } | active { on } | drawn { t, z } (manual ticks) | probe { ... } */
 import { VERT, FRAG } from "./shader.mjs";
-import { planEvent, eventLayers, stateLayers, combine, visible, arrival, mergePlans, stepWeight, easeState, STATES } from "../core/envelope.mjs";
+import { planEvent, eventLayers, stateLayers, combine, visible, arrival, mergePlans, stepWeight, easeState, STATES, BLOWS } from "../core/envelope.mjs";
 
-let gl = null, prog = null, U = null, canvas = null, lost = false;
+/* the passes: { pass, canvas, gl, prog, U, lost, blank } (index 0 = multiply, required; 1 = red, optional) */
+const passes = [];
+let gl = null, canvas = null, lost = false;              // pass 0's, kept as the loop's "can draw" test
 let prefs = { safe: false, calm: false, master: 1 };
 const events = [];                                            // { p, at, focus, seed }
 const W = Object.fromEntries(STATES.map((s) => [s, 0]));      // linear weights
@@ -22,13 +28,15 @@ const post = (m) => { try { self.postMessage(m); } catch { /* page gone */ } };
 const rafFn = self.requestAnimationFrame ? (f) => self.requestAnimationFrame(f) : (f) => setTimeout(() => f(performance.now()), 16);
 const cafFn = self.cancelAnimationFrame ? (id) => self.cancelAnimationFrame(id) : (id) => clearTimeout(id);
 
-function build() {
-  gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: "low-power" });
+function build(P) {
+  const gl = P.canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: "low-power" });
   if (!gl) return "no webgl2";
+  P.gl = gl;
   const t0 = performance.now();
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
   const vs = sh(gl.VERTEX_SHADER, VERT), fs = sh(gl.FRAGMENT_SHADER, FRAG);
-  prog = gl.createProgram();
+  const prog = gl.createProgram();
+  P.prog = prog;
   gl.attachShader(prog, vs); gl.attachShader(prog, fs);
   gl.bindAttribLocation(prog, 0, "aPos");
   gl.linkProgram(prog);
@@ -43,24 +51,43 @@ function build() {
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.useProgram(prog);
-  U = Object.fromEntries(["uRes", "uTime", "uInk", "uRed", "uMisc", "uOpt"].map((k) => [k, gl.getUniformLocation(prog, k)]));
+  P.U = Object.fromEntries(["uRes", "uTime", "uInk", "uRed", "uMisc", "uOpt", "uPass"].map((k) => [k, gl.getUniformLocation(prog, k)]));
   gl.disable(gl.BLEND);
   /* warm: one draw of a visible look, so the driver's first real frame finds everything compiled and uploaded */
-  drawZ(combine([stateLayers({ broken: 1 }, 0)]), 0);
+  drawPass(P, combine([stateLayers({ broken: 1 }, 0)]), 0);
   gl.finish?.();
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  clearPass(P);
   return { ms: +(performance.now() - t0).toFixed(1) };
 }
-
-function drawZ(z, tSec) {
+function clearPass(P) { P.gl.clearColor(0, 0, 0, 0); P.gl.clear(P.gl.COLOR_BUFFER_BIT); P.blank = true; }
+function drawPass(P, z, tSec) {
+  const { gl, U, canvas } = P;
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.uniform2f(U.uRes, canvas.width, canvas.height);
   gl.uniform1f(U.uTime, tSec);
+  gl.uniform1f(U.uPass, P.pass);
   gl.uniform4f(U.uInk, z.ink.amp, z.ink.reach, z.ink.cold, z.ink.agit);
   gl.uniform4f(U.uRed, z.red.amp, z.red.reach, z.red.thud, z.red.hot);
   gl.uniform4f(U.uMisc, focus[0], focus[1], z.lids, z.dead);
   gl.uniform4f(U.uOpt, prefs.safe ? 1 : 0, prefs.master, (seedN % 97) * 0.37, prefs.calm ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  P.blank = false;
+}
+const live = () => passes.filter((P) => P.gl && !P.lost);
+/** draw z on every pass (the red pass only while there is red; a blank one is not cleared again), or clear them all (z null) */
+function drawZ(z, tSec) {
+  for (const P of live()) {
+    if (z && (P.pass === 0 || z.red.amp > 0.004)) drawPass(P, z, tSec);
+    else if (!P.blank) clearPass(P);
+  }
+}
+const finish = () => { for (const P of live()) P.gl.finish?.(); };
+/** make (or remake) the pass; the red one may fail alone (dropped, the multiply pass still draws) */
+function setup(P) {
+  const r = build(P);
+  if (typeof r === "string") { P.gl = null; return r; }
+  P.link = r;
+  return r;
 }
 
 /** the combined layers at time `ms` (and the state weights stepped by dt) */
@@ -92,8 +119,7 @@ function frame() {
   if (ms - lastDraw >= minGap - 1) {
     const z = layersAt(ms, lastDraw > -1e8 ? Math.min(100, ms - lastDraw) : 16);
     lastDraw = ms;
-    if (visible(z)) drawZ(z, prefs.calm ? frozenT : ms / 1000);
-    else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    drawZ(visible(z) ? z : null, prefs.calm ? frozenT : ms / 1000);
     if (!visible(z) && !events.length && !statesBusy()) { setActive(false); return; }
   }
   raf = rafFn(frame);
@@ -108,11 +134,11 @@ function kick() {
 }
 
 function onEvent(m) {
-  const p = planEvent({ kind: m.kind, strength: m.strength, tier: m.tier, safe: prefs.safe, calm: prefs.calm });
+  const p = planEvent({ kind: m.kind, strength: m.strength, tier: m.tier, minor: m.minor, safe: prefs.safe, calm: prefs.calm });
   const at = now() + Math.max(0, m.delay ?? 0);
   const f = Array.isArray(m.focus) ? [Math.min(1, Math.max(0, m.focus[0])), Math.min(1, Math.max(0, m.focus[1]))] : [0.5, 0.5];
-  if (p.kind !== "stress") {
-    const live = events.filter((e) => e.p.kind !== "stress");
+  if (BLOWS.includes(p.kind)) {
+    const live = events.filter((e) => BLOWS.includes(e.p.kind));
     const { merge } = arrival(live, p, at);
     if (merge >= 0) { live[merge].p = mergePlans(live[merge].p, p); live[merge].focus = f; kick(); return; }
   }
@@ -126,19 +152,30 @@ self.onmessage = (ev) => {
   try {
     switch (m.type) {
       case "init": {
-        canvas = m.canvas;
-        canvas.width = Math.max(2, m.w | 0); canvas.height = Math.max(2, m.h | 0);
         if (m.prefs) prefs = { ...prefs, ...m.prefs };
-        canvas.addEventListener?.("contextlost", (e) => { e.preventDefault?.(); lost = true; if (raf) cafFn(raf); raf = 0; });
-        canvas.addEventListener?.("contextrestored", () => { lost = false; const r = build(); if (typeof r === "string") post({ type: "fail", why: r }); else kick(); });
-        const r = build();
-        if (typeof r === "string") { gl = null; post({ type: "fail", why: r }); }
-        else post({ type: "ready", link: r });
+        [m.canvas, m.canvasRed].forEach((cv, pass) => {
+          if (!cv) return;
+          const P = { pass, canvas: cv, gl: null, prog: null, U: null, lost: false, blank: true };
+          cv.width = Math.max(2, m.w | 0); cv.height = Math.max(2, m.h | 0);
+          cv.addEventListener?.("contextlost", (e) => { e.preventDefault?.(); P.lost = true; if (pass === 0) { lost = true; if (raf) cafFn(raf); raf = 0; } });
+          cv.addEventListener?.("contextrestored", () => {
+            P.lost = false;
+            const r = setup(P);
+            if (pass === 0) { lost = false; gl = P.gl; if (typeof r === "string") post({ type: "fail", why: r }); else kick(); }
+          });
+          passes.push(P);
+        });
+        canvas = passes[0].canvas;
+        const r = setup(passes[0]);
+        if (typeof r === "string") { gl = null; post({ type: "fail", why: r }); break; }
+        gl = passes[0].gl;
+        const red = passes[1] ? setup(passes[1]) : "no red canvas";
+        post({ type: "ready", link: r, red: typeof red === "string" ? red : true });
         break;
       }
       case "size":
         if (!canvas) break;
-        canvas.width = Math.max(2, m.w | 0); canvas.height = Math.max(2, m.h | 0);
+        for (const P of passes) { P.canvas.width = Math.max(2, m.w | 0); P.canvas.height = Math.max(2, m.h | 0); P.blank = true; }   // a resized canvas is cleared
         if (active) { lastDraw = -1e9; kick(); }
         break;
       case "prefs":
@@ -166,14 +203,13 @@ self.onmessage = (ev) => {
         const dt = Math.max(0, m.t - manualT);
         manualT = m.t;
         const z = layersAt(manualT, dt);
-        if (visible(z)) drawZ(z, prefs.calm ? frozenT : manualT / 1000);
-        else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-        gl.finish?.();
+        drawZ(visible(z) ? z : null, prefs.calm ? frozenT : manualT / 1000);
+        finish();
         post({ type: "drawn", t: m.t, z });
         break;
       }
       case "probe":
-        post({ type: "probe", gl: !!gl, lost, active, events: events.length, weights: { ...W }, targets: { ...T }, prefs, size: canvas ? [canvas.width, canvas.height] : null });
+        post({ type: "probe", gl: !!gl, lost, red: !!passes[1]?.gl && !passes[1].lost, active, events: events.length, weights: { ...W }, targets: { ...T }, prefs, size: canvas ? [canvas.width, canvas.height] : null });
         break;
     }
   } catch (err) { post({ type: "fail", why: String(err?.stack ?? err) }); }

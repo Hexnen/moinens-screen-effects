@@ -15,7 +15,7 @@ t("an event starts at 0, peaks, ends at 0 by dur", () => {
   for (const kind of E.KINDS) for (const s of [0.2, 0.6, 1]) {
     const p = E.planEvent({ kind, strength: s, tier: "grave" });
     eq(E.ampAt(p, -1), 0); eq(E.ampAt(p, p.dur), 0);
-    ok(E.ampAt(p, p.attack + 1) > 0.3, `${kind} peaks`);
+    ok(E.ampAt(p, p.attack + 1) > (kind === "push" ? 0.2 : 0.3), `${kind} peaks`);
     ok(E.ampAt(p, p.dur - 30) < 0.05, `${kind} fades out`);
   }
 });
