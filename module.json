@@ -1,0 +1,20 @@
+{
+  "id": "moinens-screen-effects",
+  "title": "Moinen's Screen Effects",
+  "description": "Full-screen effects on a player's own screen for their own character's harm: a blow that darkens the edges in blood red (stronger with the loss), a critical injury's shock, broken / dying / dead, stress and running out of Resolve (a darker, colder vignette). Drawn by one shader in a worker, under the interface, never over a button. System-agnostic with presets: Invincible, and a generic hit-point one. Based on dxcufgb's Dxcufgb's screen effects (MIT).",
+  "version": "0.1.0",
+  "compatibility": { "minimum": "14", "verified": "14" },
+  "authors": [{ "name": "Moinen" }],
+  "esmodules": ["scripts/main.mjs"],
+  "styles": ["styles/screen-effects.css"],
+  "languages": [
+    { "lang": "en", "name": "English", "path": "lang/en.json" },
+    { "lang": "pl", "name": "Polski", "path": "lang/pl.json" }
+  ],
+  "url": "https://github.com/Hexnen/moinens-screen-effects",
+  "manifest": "https://github.com/Hexnen/moinens-screen-effects/releases/latest/download/module.json",
+  "download": "https://github.com/Hexnen/moinens-screen-effects/releases/download/v0.1.0/module.zip",
+  "bugs": "https://github.com/Hexnen/moinens-screen-effects/issues",
+  "license": "LICENSE",
+  "readme": "README.md"
+}

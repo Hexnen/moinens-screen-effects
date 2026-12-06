@@ -1,0 +1,19 @@
+<div class="mse-root">
+  <p class="hint">{{localize "MSE.Menu.Intro"}}</p>
+  <p class="hint">{{localize "MSE.Menu.Preset"}}: <b>{{preset}}</b></p>
+  <div class="mse-list">
+    <span class="mse-head">{{localize "MSE.Menu.Effect"}}</span>
+    <span class="mse-head">{{localize "MSE.Menu.Table"}}</span>
+    <span class="mse-head">{{localize "MSE.Menu.Mine"}}</span>
+    <span class="mse-head"></span>
+    {{#each effects}}
+    <label for="mse-mine-{{id}}" data-tooltip="{{hint}}">{{label}}</label>
+    <input type="checkbox" name="table.{{id}}" {{checked table}} {{#unless @root.gm}}disabled{{/unless}} data-tooltip="{{localize 'MSE.Menu.TableHint'}}">
+    <input type="checkbox" id="mse-mine-{{id}}" name="mine.{{id}}" {{checked mine}} data-tooltip="{{localize 'MSE.Menu.MineHint'}}">
+    <button type="button" data-action="preview" data-effect="{{id}}" data-tooltip="{{localize 'MSE.Menu.PreviewHint'}}"><i class="fa-solid fa-eye"></i> {{localize "MSE.Menu.Preview"}}</button>
+    {{/each}}
+  </div>
+  <footer class="form-footer">
+    <button type="submit"><i class="fa-solid fa-floppy-disk"></i> {{localize "MSE.Menu.Save"}}</button>
+  </footer>
+</div>
