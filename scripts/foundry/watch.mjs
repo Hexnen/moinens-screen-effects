@@ -131,7 +131,8 @@ export function createWatch({ overlay, sequencer, preset }) {
     } catch (err) { warn(err); return none; }
   }
   function applyStates({ key, states }) {
-    if (key === worn.key && sameStates(states, worn.states)) return;
+    /* stale: the overlay was set by hand since (a preview, api.states), so it no longer shows worn.states: draw them even if equal */
+    if (!worn.stale && key === worn.key && sameStates(states, worn.states)) return;
     const instant = key !== worn.key;        // another character worn now (a token selected): its states are there at once
     worn = { key, states };
     overlay.setStates(states, { instant: instant && STATES.some((s) => states[s]) });
@@ -195,7 +196,8 @@ export function createWatch({ overlay, sequencer, preset }) {
   return {
     get preset() { return P; },
     setPreset(p) { P = p; table.read = false; table.byName.clear(); table.byId.clear(); rememberAll(); readTable(); refreshStates(); },
-    refresh: refreshStates,
+    /** work the worn states out again; force: the overlay was set by hand meanwhile (a preview ended), so draw them even if unchanged */
+    refresh(opts) { if (opts?.force) worn = { ...worn, stale: true }; refreshStates(); },
     get worn() { return { ...worn, states: { ...worn.states } }; },
     critTable: () => ({ read: table.read, names: table.byName.size, ids: table.byId.size }),
     record: (uuid) => record.get(uuid) ?? null,

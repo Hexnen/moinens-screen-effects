@@ -54,7 +54,8 @@ function showStates(s, ms = 5000) {
   if (!overlay) return;
   clearTimeout(previewTimer);
   overlay.setStates(s);
-  if (ms > 0) previewTimer = setTimeout(() => { overlay.setStates({}); watch?.refresh(); }, ms);
+  /* back to the worn character's own: the overlay no longer shows what the watcher last drew, so the refresh is forced */
+  if (ms > 0) previewTimer = setTimeout(() => { overlay.setStates({}); watch?.refresh({ force: true }); }, ms);
 }
 function preview(id) {
   if (!overlay) return false;
