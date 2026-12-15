@@ -139,6 +139,7 @@ export function createWatch({ overlay, sequencer, preset }) {
     try { Hooks.callAll(HOOK_STATES, { actor: key, states: { ...states } }); } catch (err) { warn(err); }
   }
   function refreshStates() {
+    clearTimeout(statesTimer);                     // this look at the states is newer than one held back for a blow
     const actor = wornActor();
     const key = keyOf(actor);
     const next = { key, states: statesOf(actor) };
