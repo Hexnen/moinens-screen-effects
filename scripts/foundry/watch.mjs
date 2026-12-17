@@ -177,7 +177,7 @@ export function createWatch({ overlay, sequencer, preset }) {
       soon();
     } catch (err) { warn(err); }
   });
-  for (const h of ["deleteItem", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "updateUser"]) Hooks.on(h, () => { soon(); });
+  for (const h of ["deleteItem", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "deleteActor", "updateUser"]) Hooks.on(h, () => { soon(); });
   Hooks.on("createToken", (doc) => { try { if (doc.actor) remember(doc.actor); soon(); } catch (err) { warn(err); } });
   Hooks.on("deleteToken", () => { soon(); });
   Hooks.on("controlToken", (token, on) => {
