@@ -178,7 +178,7 @@ export function createOverlay({ prefs = {}, onState = null, workerUrl = new URL(
       if (st.ready) return st.ready;
       place();
       watchSidebar();
-      st.ready = startWorker().then((mode) => { if (mode === "gl" && Object.values(st.states).some(Boolean)) api.setStates(st.states); return mode; });
+      st.ready = startWorker().then((mode) => { if (Object.values(st.states).some(Boolean)) api.setStates(st.states); return mode; });
       return st.ready;
     },
     /** keep the overlay right after #board (another module may have put its own panes there since) */
